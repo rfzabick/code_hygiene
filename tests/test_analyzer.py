@@ -24,6 +24,14 @@ class TestAnalyzer:
 
         self.then_result_has_ast()
 
+    def test_returns_error_for_invalid_syntax(self):
+        """Analyzer should return an error for files with syntax errors"""
+        self.given_source_code("def broken(")
+
+        self.when_analyzing_file()
+
+        self.then_result_has_syntax_error()
+
     # --- Given ---
 
     def given_source_code(self, code: str):
@@ -43,3 +51,9 @@ class TestAnalyzer:
         assert self.result is not None
         assert self.result.ast is not None
         assert self.result.file_path == self.file_path
+
+    def then_result_has_syntax_error(self):
+        assert self.result is not None
+        assert self.result.ast is None
+        assert self.result.error is not None
+        assert "syntax" in self.result.error.lower()
