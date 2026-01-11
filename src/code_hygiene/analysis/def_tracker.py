@@ -67,3 +67,97 @@ class Scope:
     name: str
     parent: Scope | None
     defs: dict[str, list[VarDef]] = field(default_factory=dict)
+
+
+class ScopeBuilder(ast.NodeVisitor):
+    """Builds a scope tree from an AST.
+
+    Walks the AST and creates a hierarchy of Scope objects representing
+    module, class, and function scopes. Each scope has a parent pointer
+    to its enclosing scope.
+
+    Attributes:
+        all_scopes: List of all scopes created during the build, in order
+                   of creation (module first, then depth-first traversal)
+        _current_scope: The scope currently being visited (used internally)
+    """
+
+    def __init__(self) -> None:
+        """Initialize the ScopeBuilder."""
+        self.all_scopes: list[Scope] = []
+        self._current_scope: Scope | None = None
+
+    def build(self, tree: ast.Module) -> Scope:
+        """Build scope tree from AST.
+
+        Args:
+            tree: The AST module node to analyze
+
+        Returns:
+            The root (module) scope of the scope tree
+        """
+        # Create the root module scope
+        module_scope = Scope(kind="module", name="<module>", parent=None)
+        self.all_scopes.append(module_scope)
+        self._current_scope = module_scope
+
+        # Visit all child nodes
+        self.generic_visit(tree)
+
+        return module_scope
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        """Visit a class definition and create a class scope.
+
+        Args:
+            node: The ClassDef AST node
+        """
+        # Create a new class scope with current scope as parent
+        class_scope = Scope(kind="class", name=node.name, parent=self._current_scope)
+        self.all_scopes.append(class_scope)
+
+        # Save current scope and enter the new class scope
+        parent_scope = self._current_scope
+        self._current_scope = class_scope
+
+        # Visit children (methods, nested classes, etc.)
+        self.generic_visit(node)
+
+        # Restore the parent scope
+        self._current_scope = parent_scope
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        """Visit a function definition and create a function scope.
+
+        Args:
+            node: The FunctionDef AST node
+        """
+        self._visit_function(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        """Visit an async function definition and create a function scope.
+
+        Args:
+            node: The AsyncFunctionDef AST node
+        """
+        self._visit_function(node)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        """Handle both sync and async function definitions.
+
+        Args:
+            node: The FunctionDef or AsyncFunctionDef AST node
+        """
+        # Create a new function scope with current scope as parent
+        func_scope = Scope(kind="function", name=node.name, parent=self._current_scope)
+        self.all_scopes.append(func_scope)
+
+        # Save current scope and enter the new function scope
+        parent_scope = self._current_scope
+        self._current_scope = func_scope
+
+        # Visit children (nested functions, nested classes, etc.)
+        self.generic_visit(node)
+
+        # Restore the parent scope
+        self._current_scope = parent_scope

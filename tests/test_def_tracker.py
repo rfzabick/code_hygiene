@@ -2,7 +2,7 @@
 
 import ast
 
-from code_hygiene.analysis.def_tracker import Scope, ScopeKind, VarDef
+from code_hygiene.analysis.def_tracker import Scope, ScopeBuilder, ScopeKind, VarDef
 
 
 class TestVarDef:
@@ -155,3 +155,184 @@ class TestScopeKind:
         for kind in valid_kinds:
             scope = Scope(kind=kind, name="test", parent=None)
             assert scope.kind == kind
+
+
+class TestScopeBuilder:
+    """Tests for the ScopeBuilder AST visitor."""
+
+    def test_simple_module_creates_single_module_scope(self):
+        """A module with no classes or functions should create a single module scope."""
+        # Given: A simple module with only a variable assignment
+        code = "x = 1"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: We get a single module scope
+        assert root.kind == "module"
+        assert root.name == "<module>"
+        assert root.parent is None
+
+    def test_module_with_one_function_creates_function_child(self):
+        """A module with one function should create module scope with function child."""
+        # Given: A module with a single function
+        code = """
+def greet():
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: The root is a module scope
+        assert root.kind == "module"
+        assert root.name == "<module>"
+
+        # And: There should be a function scope with parent pointing to module
+        # We verify this by checking the builder tracked the function scope
+        assert len(builder.all_scopes) == 2
+        func_scope = builder.all_scopes[1]
+        assert func_scope.kind == "function"
+        assert func_scope.name == "greet"
+        assert func_scope.parent is root
+
+    def test_module_with_one_class_creates_class_child(self):
+        """A module with one class should create module scope with class child."""
+        # Given: A module with a single class
+        code = """
+class MyClass:
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: The root is a module scope
+        assert root.kind == "module"
+
+        # And: There should be a class scope with parent pointing to module
+        assert len(builder.all_scopes) == 2
+        class_scope = builder.all_scopes[1]
+        assert class_scope.kind == "class"
+        assert class_scope.name == "MyClass"
+        assert class_scope.parent is root
+
+    def test_class_containing_method_creates_full_hierarchy(self):
+        """A class with a method should create module -> class -> function hierarchy."""
+        # Given: A module with a class containing a method
+        code = """
+class Calculator:
+    def add(self, a, b):
+        return a + b
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        builder.build(tree)
+
+        # Then: We have three scopes in the correct hierarchy
+        assert len(builder.all_scopes) == 3
+
+        module_scope = builder.all_scopes[0]
+        class_scope = builder.all_scopes[1]
+        method_scope = builder.all_scopes[2]
+
+        # Verify module scope
+        assert module_scope.kind == "module"
+        assert module_scope.name == "<module>"
+        assert module_scope.parent is None
+
+        # Verify class scope
+        assert class_scope.kind == "class"
+        assert class_scope.name == "Calculator"
+        assert class_scope.parent is module_scope
+
+        # Verify method scope
+        assert method_scope.kind == "function"
+        assert method_scope.name == "add"
+        assert method_scope.parent is class_scope
+
+    def test_nested_functions_create_correct_parent_chain(self):
+        """Nested functions should have correct parent chain."""
+        # Given: A module with nested functions
+        code = """
+def outer():
+    def inner():
+        pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        builder.build(tree)
+
+        # Then: We have three scopes: module, outer, inner
+        assert len(builder.all_scopes) == 3
+
+        module_scope = builder.all_scopes[0]
+        outer_scope = builder.all_scopes[1]
+        inner_scope = builder.all_scopes[2]
+
+        # Verify the parent chain
+        assert module_scope.parent is None
+        assert outer_scope.parent is module_scope
+        assert inner_scope.parent is outer_scope
+
+        # Verify names and kinds
+        assert outer_scope.kind == "function"
+        assert outer_scope.name == "outer"
+        assert inner_scope.kind == "function"
+        assert inner_scope.name == "inner"
+
+    def test_async_function_creates_function_scope(self):
+        """Async functions should also create function scopes."""
+        # Given: A module with an async function
+        code = """
+async def fetch_data():
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: The async function creates a function scope
+        assert len(builder.all_scopes) == 2
+        async_scope = builder.all_scopes[1]
+        assert async_scope.kind == "function"
+        assert async_scope.name == "fetch_data"
+        assert async_scope.parent is root
+
+    def test_multiple_functions_at_module_level(self):
+        """Multiple functions at module level should all have module as parent."""
+        # Given: A module with multiple functions
+        code = """
+def foo():
+    pass
+
+def bar():
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: Both functions have module as parent
+        assert len(builder.all_scopes) == 3
+        foo_scope = builder.all_scopes[1]
+        bar_scope = builder.all_scopes[2]
+
+        assert foo_scope.name == "foo"
+        assert foo_scope.parent is root
+        assert bar_scope.name == "bar"
+        assert bar_scope.parent is root
