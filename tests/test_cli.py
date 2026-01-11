@@ -1,3 +1,4 @@
+import re
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -18,14 +19,16 @@ class TestCli:
             self.temp_dir.cleanup()
 
     def test_analyzes_file_and_reports_violations(self):
-        """CLI should analyze a file and report violations"""
+        """CLI should analyze a file and report violations with new format"""
         self.given_python_file_with_content("result = a.b.c.d()")
 
         self.when_running_cli()
 
         self.then_exit_code_is(1)
-        self.then_output_contains("Law of Demeter")
-        self.then_output_contains("chain length: 4")
+        self.then_output_contains("Law of Demeter violation - chain length: 4")
+        self.then_output_contains("Expression: a.b.c.d")
+        # For single-expression violations, no Resolved line should appear
+        self.then_output_does_not_contain("Resolved:")
 
     def test_reports_clean_for_good_code(self):
         """CLI should report clean for code without violations"""
@@ -64,6 +67,21 @@ class TestCli:
 
         self.then_output_lines_are_sorted_by_chain_length()
 
+    def test_multi_statement_violation_shows_resolved_chain(self):
+        """CLI should show both Expression and Resolved for multi-statement violations"""
+        self.given_python_file_with_content(
+            "b = foo.bar\n"  # line 1: b -> foo.bar
+            "c = b.baz\n"  # line 2: c -> foo.bar.baz
+            "c.method()\n"  # line 3: violation - looks like c.method but resolves to foo.bar.baz.method
+        )
+
+        self.when_running_cli()
+
+        self.then_exit_code_is(1)
+        self.then_output_contains("Law of Demeter violation - chain length: 4")
+        self.then_output_contains("Expression: c.method")
+        self.then_output_contains("Resolved: foo.bar.baz.method")
+
     # --- Given ---
 
     def given_python_file_with_content(self, content: str):
@@ -101,9 +119,12 @@ class TestCli:
     def then_output_contains(self, text: str):
         assert text in self.output, f"Expected '{text}' in output:\n{self.output}"
 
-    def then_output_lines_are_sorted_by_chain_length(self):
-        import re
+    def then_output_does_not_contain(self, text: str):
+        assert text not in self.output, (
+            f"Did not expect '{text}' in output:\n{self.output}"
+        )
 
+    def then_output_lines_are_sorted_by_chain_length(self):
         lines = [
             line for line in self.output.strip().split("\n") if "chain length:" in line
         ]

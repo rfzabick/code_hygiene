@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from code_hygiene.analyzer import Analyzer
 
@@ -31,7 +31,7 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
         return 0
 
     analyzer = Analyzer()
-    all_violations: list[tuple[Path, any]] = []
+    all_violations: list[tuple[Path, Any]] = []
     errors: list[str] = []
 
     for file_path in files:
@@ -55,8 +55,12 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
     for file_path, v in all_violations:
         output.write(
             f"{file_path}:{v.line}:{v.column}: "
-            f"Law of Demeter violation - chain length: {v.chain_length} ({v.chain})\n"
+            f"Law of Demeter violation - chain length: {v.chain_length}\n"
         )
+        output.write(f"  Expression: {v.chain}\n")
+        # Only show Resolved line if different from immediate expression
+        if v.resolved_chain != v.chain:
+            output.write(f"  Resolved: {v.resolved_chain}\n")
 
     if not errors and not all_violations:
         output.write("No issues found.\n")

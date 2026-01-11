@@ -855,3 +855,285 @@ x = x.method()
         # Then: We get the first definition (line 2), not the one being defined on line 3
         assert result is not None
         assert result.line == 2
+
+
+class TestResolveChain:
+    """Tests for the resolve_chain function."""
+
+    def test_direct_chain_resolves_to_itself(self):
+        """Direct chain `a.b.c.d()` resolves to itself (length 4)."""
+        # Given: Code with a direct chain call
+        code = "a.b.c.d()"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Get the expression (the Call node)
+        expr_stmt = tree.body[0]
+        call_expr = expr_stmt.value
+
+        # When: We resolve the chain
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 1, root)
+
+        # Then: We get length 4 and the chain string
+        assert length == 4
+        assert chain_str == "a.b.c.d"
+
+    def test_single_variable_undefined_resolves_with_length_2(self):
+        """Single variable `x.method()` where x is undefined resolves to length 2."""
+        # Given: Code with undefined variable
+        code = "x.method()"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Get the expression
+        expr_stmt = tree.body[0]
+        call_expr = expr_stmt.value
+
+        # When: We resolve the chain
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 1, root)
+
+        # Then: We get length 2 (x.method)
+        assert length == 2
+        assert chain_str == "x.method"
+
+    def test_basic_chain_resolution_from_corpus(self):
+        """Basic chain resolution through variable definitions from corpus."""
+        # Given: Code from basic.py corpus file
+        # b = foo.bar
+        # c = b.baz
+        # c.method()
+        import pathlib
+
+        corpus_path = (
+            pathlib.Path(__file__).parent
+            / "resources/codebases/multi_statement_chain/basic.py"
+        )
+        code = corpus_path.read_text()
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Get the expression c.method() on line 3
+        expr_stmt = tree.body[2]
+        call_expr = expr_stmt.value
+
+        # When: We resolve the chain
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 3, root)
+
+        # Then: We get length 4 (foo.bar.baz.method)
+        assert length == 4
+        assert chain_str == "foo.bar.baz.method"
+
+    def test_reassignment_chain_resolution_from_corpus(self):
+        """Chain resolution after reassignment from corpus."""
+        # Given: Code from reassignment.py corpus file
+        # b = foo.bar
+        # b.method1()
+        # b = x.y
+        # b.method2()
+        import pathlib
+
+        corpus_path = (
+            pathlib.Path(__file__).parent
+            / "resources/codebases/multi_statement_chain/reassignment.py"
+        )
+        code = corpus_path.read_text()
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Test first access: b.method1() on line 2
+        expr_stmt1 = tree.body[1]
+        call_expr1 = expr_stmt1.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length1, chain_str1 = resolve_chain(call_expr1, 2, root)
+        # b was assigned foo.bar, so b.method1() = foo.bar.method1 = length 3
+        assert length1 == 3
+        assert chain_str1 == "foo.bar.method1"
+
+        # Test second access: b.method2() on line 4
+        expr_stmt2 = tree.body[3]
+        call_expr2 = expr_stmt2.value
+
+        length2, chain_str2 = resolve_chain(call_expr2, 4, root)
+        # b was reassigned x.y, so b.method2() = x.y.method2 = length 3
+        assert length2 == 3
+        assert chain_str2 == "x.y.method2"
+
+    def test_nested_resolution_through_multiple_variables(self):
+        """Nested resolution through multiple variable definitions."""
+        # Given: Code with multiple levels of indirection
+        code = """
+a = obj.prop
+b = a.method()
+c = b.result
+c.final()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Get the expression c.final() on line 5
+        expr_stmt = tree.body[3]
+        call_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 5, root)
+
+        # c = b.result, b = a.method(), a = obj.prop
+        # c.final() -> b.result.final() -> a.method().result.final() -> obj.prop.method.result.final
+        # length = 5
+        assert length == 5
+        assert chain_str == "obj.prop.method.result.final"
+
+    def test_resolution_stops_at_undefined_names(self):
+        """Resolution stops at undefined names (builtins, parameters, etc.)."""
+        # Given: Code where some variables are undefined
+        code = """
+y = x.value
+y.method()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Get the expression y.method() on line 3
+        expr_stmt = tree.body[1]
+        call_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 3, root)
+
+        # y = x.value, so y.method() = x.value.method = length 3
+        # x is undefined so resolution stops there
+        assert length == 3
+        assert chain_str == "x.value.method"
+
+    def test_call_expression_resolves_func(self):
+        """Call expression resolves its func attribute."""
+        # Given: A simple call expression
+        code = "obj.method()"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        expr_stmt = tree.body[0]
+        call_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 1, root)
+
+        # obj.method() has length 2
+        assert length == 2
+        assert chain_str == "obj.method"
+
+    def test_attribute_on_call_result(self):
+        """Attribute access on call result resolves correctly."""
+        # Given: Attribute access on a call result
+        code = "obj.method().result"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        expr_stmt = tree.body[0]
+        attr_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(attr_expr, 1, root)
+
+        # obj.method().result has length 3
+        assert length == 3
+        assert chain_str == "obj.method.result"
+
+    def test_simple_name_undefined_returns_length_1(self):
+        """Simple undefined name returns length 1."""
+        # Given: A simple name expression
+        code = "x"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        expr_stmt = tree.body[0]
+        name_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(name_expr, 1, root)
+
+        # x is undefined, so length 1
+        assert length == 1
+        assert chain_str == "x"
+
+    def test_simple_name_defined_resolves_to_definition(self):
+        """Simple name with definition resolves through definition."""
+        # Given: A name that has a definition
+        code = """
+x = obj.attr
+x
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        expr_stmt = tree.body[1]
+        name_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(name_expr, 3, root)
+
+        # x = obj.attr, so x resolves to obj.attr = length 2
+        assert length == 2
+        assert chain_str == "obj.attr"
+
+    def test_other_expression_types_return_placeholder(self):
+        """Other expression types (literals, etc.) return placeholder."""
+        # Given: A literal expression
+        code = "123"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        expr_stmt = tree.body[0]
+        literal_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(literal_expr, 1, root)
+
+        # Can't resolve a literal, return placeholder
+        assert length == 1
+        assert chain_str == "<expr>"
+
+    def test_chained_calls_resolve_correctly(self):
+        """Chained method calls resolve correctly."""
+        # Given: Chained method calls
+        code = "obj.method1().method2().method3()"
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        expr_stmt = tree.body[0]
+        call_expr = expr_stmt.value
+
+        from code_hygiene.analysis.def_tracker import resolve_chain
+
+        length, chain_str = resolve_chain(call_expr, 1, root)
+
+        # obj.method1().method2().method3() has length 4
+        assert length == 4
+        assert chain_str == "obj.method1.method2.method3"

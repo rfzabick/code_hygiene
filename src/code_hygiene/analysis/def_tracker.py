@@ -365,3 +365,44 @@ def get_active_def(name: str, line: int, scope: Scope) -> VarDef | None:
 
     # Not found anywhere
     return None
+
+
+def resolve_chain(expr: ast.expr, line: int, scope: Scope) -> tuple[int, str]:
+    """Resolve an expression through variable definitions to get effective chain.
+
+    This function takes an expression (like `c.method()`) and resolves it through
+    variable definitions to compute the effective chain length.
+
+    Args:
+        expr: An AST expression (typically ast.Attribute or ast.Call)
+        line: Line number where expression occurs
+        scope: The scope where expression occurs
+
+    Returns:
+        (chain_length, chain_string) - The resolved chain length and string representation
+
+    Example:
+        # Given: b = foo.bar; c = b.baz; c.method()
+        resolve_chain(c.method(), line=3, scope)
+        # Returns: (4, "foo.bar.baz.method")
+    """
+    # Case 1: Call expression - resolve the func and return that result
+    if isinstance(expr, ast.Call):
+        return resolve_chain(expr.func, line, scope)
+
+    # Case 2: Attribute access - resolve value and add this attribute
+    if isinstance(expr, ast.Attribute):
+        base_length, base_str = resolve_chain(expr.value, line, scope)
+        return (base_length + 1, f"{base_str}.{expr.attr}")
+
+    # Case 3: Name - look up definition and resolve through it
+    if isinstance(expr, ast.Name):
+        var_def = get_active_def(expr.id, line, scope)
+        if var_def is not None and var_def.value_expr is not None:
+            # Found a definition - resolve through it
+            return resolve_chain(var_def.value_expr, var_def.line, scope)
+        # Not found or no value_expr - it's a base name (undefined or builtin)
+        return (1, expr.id)
+
+    # Case 4: Other expression types - can't resolve
+    return (1, "<expr>")

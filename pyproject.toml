@@ -14,3 +14,7 @@ code-hygiene = "code_hygiene.cli:main"
 
 [tool.uv]
 package = true
+
+[tool.ruff]
+# Exclude test corpus files that intentionally contain undefined names
+exclude = ["tests/resources/codebases/**"]
