@@ -334,3 +334,34 @@ class ScopeBuilder(ast.NodeVisitor):
         if name not in self._current_scope.defs:
             self._current_scope.defs[name] = []
         self._current_scope.defs[name].append(var_def)
+
+
+def get_active_def(name: str, line: int, scope: Scope) -> VarDef | None:
+    """Find the most recent definition of `name` that is active at `line`.
+
+    Searches the current scope first, then walks up the parent chain if not found.
+    A definition is "active" at a line if the definition occurs before that line.
+
+    Args:
+        name: Variable name to look up
+        line: Line number where the variable is being accessed
+        scope: The scope where the access occurs
+
+    Returns:
+        The VarDef that is active at that line, or None if not found.
+    """
+    # Check current scope for definitions of this name
+    defs = scope.defs.get(name)
+    if defs:
+        # Find the most recent definition where def.line < line
+        # Definitions are stored in order, so we iterate backwards
+        for var_def in reversed(defs):
+            if var_def.line < line:
+                return var_def
+
+    # Not found in current scope, check parent (recursively)
+    if scope.parent is not None:
+        return get_active_def(name, line, scope.parent)
+
+    # Not found anywhere
+    return None

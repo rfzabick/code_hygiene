@@ -2,7 +2,13 @@
 
 import ast
 
-from code_hygiene.analysis.def_tracker import Scope, ScopeBuilder, ScopeKind, VarDef
+from code_hygiene.analysis.def_tracker import (
+    Scope,
+    ScopeBuilder,
+    ScopeKind,
+    VarDef,
+    get_active_def,
+)
 
 
 class TestVarDef:
@@ -696,3 +702,156 @@ x = third.value
         assert "a" in root.defs
         assert "b" in root.defs
         assert "c" in root.defs
+
+
+class TestGetActiveDef:
+    """Tests for the get_active_def lookup function."""
+
+    def test_single_definition_returns_that_def(self):
+        """Variable with single definition returns that def when accessed after."""
+        # Given: Code with a single assignment
+        code = """
+b = foo.bar
+b.method()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # When: We look up 'b' at line 3 (the access line)
+        result = get_active_def("b", 3, root)
+
+        # Then: We get the VarDef from line 2
+        assert result is not None
+        assert result.name == "b"
+        assert result.line == 2
+
+    def test_multiple_definitions_returns_most_recent_before_access(self):
+        """Variable with multiple definitions returns most recent before access line."""
+        # Given: Code with multiple assignments to the same variable
+        code = """
+b = foo.bar
+b.method1()
+b = x.y
+b.method2()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # When: We look up 'b' at line 3 (first access)
+        result1 = get_active_def("b", 3, root)
+
+        # Then: We get the first definition (line 2)
+        assert result1 is not None
+        assert result1.line == 2
+
+        # When: We look up 'b' at line 5 (second access)
+        result2 = get_active_def("b", 5, root)
+
+        # Then: We get the second definition (line 4)
+        assert result2 is not None
+        assert result2.line == 4
+
+    def test_access_before_any_definition_returns_none(self):
+        """Variable accessed before any definition returns None."""
+        # Given: Code where variable is used before being defined
+        code = """
+print(x)
+x = value
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # When: We look up 'x' at line 2 (before definition at line 3)
+        result = get_active_def("x", 2, root)
+
+        # Then: We get None (no definition active yet)
+        assert result is None
+
+    def test_variable_not_in_scope_returns_none(self):
+        """Variable not defined in scope returns None."""
+        # Given: Code with one variable defined
+        code = """
+x = foo.bar
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # When: We look up 'y' which is never defined
+        result = get_active_def("y", 2, root)
+
+        # Then: We get None
+        assert result is None
+
+    def test_variable_in_parent_scope_is_found(self):
+        """Variable defined in parent scope is found via scope chain lookup."""
+        # Given: Code with variable in module scope, accessed in function scope
+        code = """
+x = foo.bar
+
+def process():
+    x.method()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        builder.build(tree)
+
+        # The function scope is builder.all_scopes[1]
+        func_scope = builder.all_scopes[1]
+        assert func_scope.name == "process"
+
+        # When: We look up 'x' in the function scope at line 5
+        result = get_active_def("x", 5, func_scope)
+
+        # Then: We find the definition from parent (module) scope
+        assert result is not None
+        assert result.name == "x"
+        assert result.line == 2
+
+    def test_variable_shadowed_in_inner_scope_uses_inner_def(self):
+        """Variable shadowed in inner scope uses inner scope's definition."""
+        # Given: Code with variable shadowed in function
+        code = """
+x = foo.bar
+
+def process():
+    x = baz.qux
+    x.method()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        builder.build(tree)
+
+        func_scope = builder.all_scopes[1]
+        assert func_scope.name == "process"
+
+        # When: We look up 'x' in the function scope at line 6
+        result = get_active_def("x", 6, func_scope)
+
+        # Then: We get the inner (function) scope's definition, not module's
+        assert result is not None
+        assert result.name == "x"
+        assert result.line == 5  # The definition inside the function
+
+    def test_access_on_same_line_as_definition_uses_previous_def(self):
+        """Access on same line as definition uses previous def, not current."""
+        # Given: Code where variable is accessed and redefined on same line
+        # (This can happen with augmented assignment or other patterns)
+        code = """
+x = foo.bar
+x = x.method()
+"""
+        tree = ast.parse(code)
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # When: We look up 'x' at line 3 (where x = x.method() happens)
+        # The access to 'x' on RHS should see the previous definition
+        result = get_active_def("x", 3, root)
+
+        # Then: We get the first definition (line 2), not the one being defined on line 3
+        assert result is not None
+        assert result.line == 2
