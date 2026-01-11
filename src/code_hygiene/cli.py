@@ -31,25 +31,34 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
         return 0
 
     analyzer = Analyzer()
-    has_issues = False
+    all_violations: list[tuple[Path, any]] = []
+    errors: list[str] = []
 
     for file_path in files:
         result = analyzer.analyze_file(file_path)
 
         if result.error:
-            output.write(f"{file_path}: Error: {result.error}\n")
-            has_issues = True
+            errors.append(f"{file_path}: Error: {result.error}\n")
             continue
 
-        if result.demeter_violations:
-            has_issues = True
-            for v in result.demeter_violations:
-                output.write(
-                    f"{file_path}:{v.line}:{v.column}: "
-                    f"Law of Demeter violation - chain length: {v.chain_length} ({v.chain})\n"
-                )
+        for v in result.demeter_violations:
+            all_violations.append((file_path, v))
 
-    if not has_issues:
+    # Sort by chain length descending (longest chains first)
+    all_violations.sort(key=lambda x: x[1].chain_length, reverse=True)
+
+    # Output errors first
+    for error in errors:
+        output.write(error)
+
+    # Output violations sorted by chain length
+    for file_path, v in all_violations:
+        output.write(
+            f"{file_path}:{v.line}:{v.column}: "
+            f"Law of Demeter violation - chain length: {v.chain_length} ({v.chain})\n"
+        )
+
+    if not errors and not all_violations:
         output.write("No issues found.\n")
         return 0
 

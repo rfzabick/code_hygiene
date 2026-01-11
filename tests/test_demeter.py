@@ -49,7 +49,9 @@ class TestDemeterDetector:
     # --- Then ---
 
     def then_violation_count_is(self, expected: int):
-        assert len(self.violations) == expected, f"Expected {expected} violations, got {len(self.violations)}"
+        assert len(self.violations) == expected, (
+            f"Expected {expected} violations, got {len(self.violations)}"
+        )
 
     def then_violation_at_line(self, line: int):
         self._current_violation = next(

@@ -52,6 +52,18 @@ class TestCli:
         self.then_output_contains("bad.py")
         self.then_output_contains("also_bad.py")
 
+    def test_sorts_output_by_chain_length_descending(self):
+        """CLI should sort violations by chain length, longest first"""
+        self.given_python_file_with_content(
+            "short = a.b.c()\n"  # chain length 3
+            "long = x.y.z.w.v()\n"  # chain length 5
+            "medium = p.q.r.s()\n"  # chain length 4
+        )
+
+        self.when_running_cli()
+
+        self.then_output_lines_are_sorted_by_chain_length()
+
     # --- Given ---
 
     def given_python_file_with_content(self, content: str):
@@ -88,3 +100,18 @@ class TestCli:
 
     def then_output_contains(self, text: str):
         assert text in self.output, f"Expected '{text}' in output:\n{self.output}"
+
+    def then_output_lines_are_sorted_by_chain_length(self):
+        import re
+
+        lines = [
+            line for line in self.output.strip().split("\n") if "chain length:" in line
+        ]
+        chain_lengths = []
+        for line in lines:
+            match = re.search(r"chain length: (\d+)", line)
+            if match:
+                chain_lengths.append(int(match.group(1)))
+        assert chain_lengths == sorted(chain_lengths, reverse=True), (
+            f"Expected chain lengths sorted descending, got: {chain_lengths}"
+        )
