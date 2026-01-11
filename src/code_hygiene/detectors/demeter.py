@@ -37,7 +37,9 @@ class DemeterDetector:
             length += 1
             current = current.value
         if isinstance(current, ast.Name):
-            length += 1
+            # Don't count 'self' or 'cls' as part of the chain
+            if current.id not in ("self", "cls"):
+                length += 1
         return length
 
     def _get_chain_string(self, node: ast.expr) -> str:

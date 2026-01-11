@@ -27,6 +27,14 @@ class TestDemeterDetector:
 
         self.then_violation_count_is(0)
 
+    def test_allows_self_chains(self):
+        """self.foo.bar() is acceptable (self is exempt)"""
+        self.given_source_code("self.config.get_value()")
+
+        self.when_detecting_violations()
+
+        self.then_violation_count_is(0)
+
     # --- Given ---
 
     def given_source_code(self, code: str):
