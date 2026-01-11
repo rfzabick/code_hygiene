@@ -32,6 +32,14 @@ class TestAnalyzer:
 
         self.then_result_has_syntax_error()
 
+    def test_finds_demeter_violations(self):
+        """Analyzer should detect Law of Demeter violations"""
+        self.given_source_code("result = a.b.c.d()")
+
+        self.when_analyzing_file()
+
+        self.then_demeter_violation_count_is(1)
+
     # --- Given ---
 
     def given_source_code(self, code: str):
@@ -57,3 +65,9 @@ class TestAnalyzer:
         assert self.result.ast is None
         assert self.result.error is not None
         assert "syntax" in self.result.error.lower()
+
+    def then_demeter_violation_count_is(self, expected: int):
+        assert len(self.result.demeter_violations) == expected, (
+            f"Expected {expected} Demeter violations, "
+            f"got {len(self.result.demeter_violations)}"
+        )
