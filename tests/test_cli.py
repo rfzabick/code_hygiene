@@ -9,6 +9,7 @@ class TestCli:
     def setup_method(self):
         self.temp_dir: tempfile.TemporaryDirectory | None = None
         self.file_path: Path | None = None
+        self.dir_path: Path | None = None
         self.exit_code: int | None = None
         self.output: str = ""
 
@@ -35,6 +36,22 @@ class TestCli:
         self.then_exit_code_is(0)
         self.then_output_contains("No issues found")
 
+    def test_analyzes_directory_recursively(self):
+        """CLI should analyze all Python files in a directory"""
+        self.given_directory_with_files(
+            {
+                "good.py": "x = 1",
+                "bad.py": "result = a.b.c()",
+                "subdir/also_bad.py": "y = foo.bar.baz()",
+            }
+        )
+
+        self.when_running_cli_on_directory()
+
+        self.then_exit_code_is(1)
+        self.then_output_contains("bad.py")
+        self.then_output_contains("also_bad.py")
+
     # --- Given ---
 
     def given_python_file_with_content(self, content: str):
@@ -42,11 +59,24 @@ class TestCli:
         self.file_path = Path(self.temp_dir.name) / "test_file.py"
         self.file_path.write_text(content)
 
+    def given_directory_with_files(self, files: dict[str, str]):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.dir_path = Path(self.temp_dir.name)
+        for rel_path, content in files.items():
+            file_path = self.dir_path / rel_path
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(content)
+
     # --- When ---
 
     def when_running_cli(self):
         output_buffer = StringIO()
         self.exit_code = main([str(self.file_path)], output=output_buffer)
+        self.output = output_buffer.getvalue()
+
+    def when_running_cli_on_directory(self):
+        output_buffer = StringIO()
+        self.exit_code = main([str(self.dir_path)], output=output_buffer)
         self.output = output_buffer.getvalue()
 
     # --- Then ---
