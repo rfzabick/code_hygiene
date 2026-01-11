@@ -336,3 +336,363 @@ def bar():
         assert foo_scope.parent is root
         assert bar_scope.name == "bar"
         assert bar_scope.parent is root
+
+
+class TestAssignmentCollection:
+    """Tests for ScopeBuilder assignment collection."""
+
+    def test_simple_assignment_creates_vardef_in_correct_scope(self):
+        """Simple assignment `x = expr` should create VarDef in current scope."""
+        # Given: Code with a simple assignment
+        code = "x = foo.bar"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'x' is created in the module scope
+        assert "x" in root.defs
+        assert len(root.defs["x"]) == 1
+        var_def = root.defs["x"][0]
+        assert var_def.name == "x"
+        assert var_def.line == 1
+        assert var_def.scope is root
+        # The value_expr should be foo.bar (an Attribute node)
+        assert isinstance(var_def.value_expr, ast.Attribute)
+        assert var_def.value_expr.attr == "bar"
+
+    def test_simple_assignment_in_function_scope(self):
+        """Assignment inside function should create VarDef in function scope."""
+        # Given: Code with assignment inside a function
+        code = """
+def process():
+    result = data.transform()
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: 'result' is in the function scope, not module scope
+        func_scope = builder.all_scopes[1]
+        assert func_scope.name == "process"
+        assert "result" in func_scope.defs
+        assert "result" not in root.defs
+
+        var_def = func_scope.defs["result"][0]
+        assert var_def.name == "result"
+        assert var_def.scope is func_scope
+
+    def test_tuple_unpacking_creates_multiple_vardefs(self):
+        """Tuple unpacking `a, b = expr1, expr2` should create VarDef for each target."""
+        # Given: Code with tuple unpacking assignment
+        code = "a, b = foo.x, bar.y"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: VarDefs for both 'a' and 'b' are created
+        assert "a" in root.defs
+        assert "b" in root.defs
+        assert len(root.defs["a"]) == 1
+        assert len(root.defs["b"]) == 1
+
+        # 'a' should have foo.x as value_expr
+        var_def_a = root.defs["a"][0]
+        assert var_def_a.name == "a"
+        assert isinstance(var_def_a.value_expr, ast.Attribute)
+        assert var_def_a.value_expr.attr == "x"
+
+        # 'b' should have bar.y as value_expr
+        var_def_b = root.defs["b"][0]
+        assert var_def_b.name == "b"
+        assert isinstance(var_def_b.value_expr, ast.Attribute)
+        assert var_def_b.value_expr.attr == "y"
+
+    def test_tuple_unpacking_from_single_value(self):
+        """Tuple unpacking `a, b = some_tuple` should use whole expr for each target."""
+        # Given: Code with tuple unpacking from a single expression
+        code = "a, b = some_tuple"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: VarDefs for both 'a' and 'b' are created
+        assert "a" in root.defs
+        assert "b" in root.defs
+
+        # Both should have some_tuple as value_expr (can't resolve statically)
+        var_def_a = root.defs["a"][0]
+        var_def_b = root.defs["b"][0]
+        assert isinstance(var_def_a.value_expr, ast.Name)
+        assert var_def_a.value_expr.id == "some_tuple"
+        assert isinstance(var_def_b.value_expr, ast.Name)
+        assert var_def_b.value_expr.id == "some_tuple"
+
+    def test_augmented_assignment_creates_vardef(self):
+        """Augmented assignment `x += expr` should create VarDef for x."""
+        # Given: Code with augmented assignment
+        code = "x += value.amount"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'x' is created
+        assert "x" in root.defs
+        assert len(root.defs["x"]) == 1
+        var_def = root.defs["x"][0]
+        assert var_def.name == "x"
+        assert var_def.line == 1
+        # value_expr is the AugAssign node itself
+        assert isinstance(var_def.value_expr, ast.AugAssign)
+
+    def test_for_loop_variable_creates_vardef(self):
+        """For loop `for x in iter` should create VarDef for loop variable."""
+        # Given: Code with a for loop
+        code = """
+for item in collection.items():
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'item' is created
+        assert "item" in root.defs
+        assert len(root.defs["item"]) == 1
+        var_def = root.defs["item"][0]
+        assert var_def.name == "item"
+        # value_expr is the iter expression (collection.items())
+        assert isinstance(var_def.value_expr, ast.Call)
+
+    def test_for_loop_tuple_unpacking(self):
+        """For loop with tuple unpacking should create VarDef for each variable."""
+        # Given: Code with tuple unpacking in for loop
+        code = """
+for key, value in data.items():
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: VarDefs for both 'key' and 'value' are created
+        assert "key" in root.defs
+        assert "value" in root.defs
+        # Both have the iter expression as value_expr
+        var_def_key = root.defs["key"][0]
+        var_def_value = root.defs["value"][0]
+        assert isinstance(var_def_key.value_expr, ast.Call)
+        assert isinstance(var_def_value.value_expr, ast.Call)
+
+    def test_with_statement_creates_vardef(self):
+        """With statement `with expr as x` should create VarDef for x."""
+        # Given: Code with a with statement
+        code = """
+with open(path) as f:
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'f' is created
+        assert "f" in root.defs
+        assert len(root.defs["f"]) == 1
+        var_def = root.defs["f"][0]
+        assert var_def.name == "f"
+        # value_expr is the context expression (open(path))
+        assert isinstance(var_def.value_expr, ast.Call)
+
+    def test_with_statement_without_as_clause(self):
+        """With statement without 'as' clause should not create VarDef."""
+        # Given: Code with a with statement without as clause
+        code = """
+with lock:
+    pass
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: No VarDef is created (no variable is assigned)
+        assert len(root.defs) == 0
+
+    def test_import_statement_creates_vardef(self):
+        """Import statement `import foo` should create VarDef for foo."""
+        # Given: Code with an import statement
+        code = "import os"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'os' is created
+        assert "os" in root.defs
+        assert len(root.defs["os"]) == 1
+        var_def = root.defs["os"][0]
+        assert var_def.name == "os"
+
+    def test_import_with_alias_creates_vardef_for_alias(self):
+        """Import statement `import foo as f` should create VarDef for f."""
+        # Given: Code with an aliased import
+        code = "import numpy as np"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'np' is created (not 'numpy')
+        assert "np" in root.defs
+        assert "numpy" not in root.defs
+        var_def = root.defs["np"][0]
+        assert var_def.name == "np"
+
+    def test_from_import_creates_vardef(self):
+        """From import `from bar import baz` should create VarDef for baz."""
+        # Given: Code with a from import statement
+        code = "from os import path"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'path' is created
+        assert "path" in root.defs
+        assert len(root.defs["path"]) == 1
+        var_def = root.defs["path"][0]
+        assert var_def.name == "path"
+
+    def test_from_import_with_alias_creates_vardef_for_alias(self):
+        """From import `from bar import baz as b` should create VarDef for b."""
+        # Given: Code with an aliased from import
+        code = "from os.path import join as pjoin"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: A VarDef for 'pjoin' is created (not 'join')
+        assert "pjoin" in root.defs
+        assert "join" not in root.defs
+        var_def = root.defs["pjoin"][0]
+        assert var_def.name == "pjoin"
+
+    def test_multiple_imports_in_one_statement(self):
+        """Import statement `import a, b` should create VarDef for each."""
+        # Given: Code with multiple imports
+        code = "import os, sys"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: VarDefs for both 'os' and 'sys' are created
+        assert "os" in root.defs
+        assert "sys" in root.defs
+
+    def test_multiple_from_imports(self):
+        """From import `from x import a, b` should create VarDef for each."""
+        # Given: Code with multiple from imports
+        code = "from os import path, getcwd"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: VarDefs for both 'path' and 'getcwd' are created
+        assert "path" in root.defs
+        assert "getcwd" in root.defs
+
+    def test_assignment_in_nested_scope(self):
+        """Assignments in nested scopes should go to correct scope."""
+        # Given: Code with assignments at multiple scope levels
+        code = """
+module_var = foo.bar
+
+class MyClass:
+    class_var = baz.qux
+
+    def method(self):
+        method_var = data.value
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        builder.build(tree)
+
+        # Then: Each assignment is in the correct scope
+        module_scope = builder.all_scopes[0]
+        class_scope = builder.all_scopes[1]
+        method_scope = builder.all_scopes[2]
+
+        assert "module_var" in module_scope.defs
+        assert "module_var" not in class_scope.defs
+        assert "module_var" not in method_scope.defs
+
+        assert "class_var" in class_scope.defs
+        assert "class_var" not in module_scope.defs
+        assert "class_var" not in method_scope.defs
+
+        assert "method_var" in method_scope.defs
+        assert "method_var" not in module_scope.defs
+        assert "method_var" not in class_scope.defs
+
+    def test_multiple_assignments_to_same_variable(self):
+        """Multiple assignments to same variable should create multiple VarDefs."""
+        # Given: Code with multiple assignments to the same variable
+        code = """
+x = first.value
+x = second.value
+x = third.value
+"""
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: All three VarDefs are stored in order
+        assert "x" in root.defs
+        assert len(root.defs["x"]) == 3
+        assert root.defs["x"][0].line == 2
+        assert root.defs["x"][1].line == 3
+        assert root.defs["x"][2].line == 4
+
+    def test_nested_tuple_unpacking(self):
+        """Nested tuple unpacking should handle nested targets."""
+        # Given: Code with nested tuple unpacking
+        code = "(a, b), c = nested_tuple"
+        tree = ast.parse(code)
+
+        # When: We build the scope tree
+        builder = ScopeBuilder()
+        root = builder.build(tree)
+
+        # Then: VarDefs for all three variables are created
+        assert "a" in root.defs
+        assert "b" in root.defs
+        assert "c" in root.defs

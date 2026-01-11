@@ -161,3 +161,176 @@ class ScopeBuilder(ast.NodeVisitor):
 
         # Restore the parent scope
         self._current_scope = parent_scope
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        """Visit an assignment statement and create VarDefs.
+
+        Handles simple assignments (x = expr) and tuple unpacking (a, b = expr).
+
+        Args:
+            node: The Assign AST node
+        """
+        # An Assign can have multiple targets (e.g., x = y = z = 1)
+        # We process each target separately
+        for target in node.targets:
+            self._process_assignment_target(target, node.value, node)
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        """Visit an augmented assignment statement (x += expr).
+
+        Args:
+            node: The AugAssign AST node
+        """
+        # AugAssign target is always a Name, Attribute, or Subscript
+        if isinstance(node.target, ast.Name):
+            self._add_vardef(node.target.id, node, node, node.lineno)
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_For(self, node: ast.For) -> None:
+        """Visit a for loop and create VarDefs for loop variables.
+
+        Args:
+            node: The For AST node
+        """
+        # The loop target can be a Name or Tuple
+        self._process_assignment_target(node.target, node.iter, node)
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        """Visit an async for loop and create VarDefs for loop variables.
+
+        Args:
+            node: The AsyncFor AST node
+        """
+        # Same as regular for loop
+        self._process_assignment_target(node.target, node.iter, node)
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_With(self, node: ast.With) -> None:
+        """Visit a with statement and create VarDefs for 'as' variables.
+
+        Args:
+            node: The With AST node
+        """
+        for item in node.items:
+            if item.optional_vars is not None:
+                self._process_assignment_target(
+                    item.optional_vars, item.context_expr, node
+                )
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
+        """Visit an async with statement and create VarDefs for 'as' variables.
+
+        Args:
+            node: The AsyncWith AST node
+        """
+        for item in node.items:
+            if item.optional_vars is not None:
+                self._process_assignment_target(
+                    item.optional_vars, item.context_expr, node
+                )
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        """Visit an import statement and create VarDefs.
+
+        Args:
+            node: The Import AST node
+        """
+        for alias in node.names:
+            # Use asname if provided, otherwise use the module name
+            # For 'import foo.bar', the bound name is 'foo' (the root)
+            name = alias.asname if alias.asname else alias.name.split(".")[0]
+            self._add_vardef(name, node, None, node.lineno)
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        """Visit a from...import statement and create VarDefs.
+
+        Args:
+            node: The ImportFrom AST node
+        """
+        for alias in node.names:
+            # Use asname if provided, otherwise use the imported name
+            name = alias.asname if alias.asname else alias.name
+            self._add_vardef(name, node, None, node.lineno)
+
+        # Continue visiting children
+        self.generic_visit(node)
+
+    def _process_assignment_target(
+        self,
+        target: ast.expr,
+        value_expr: ast.expr,
+        node: ast.AST,
+    ) -> None:
+        """Process an assignment target, handling tuple unpacking recursively.
+
+        Args:
+            target: The target of the assignment (Name, Tuple, List, etc.)
+            value_expr: The value expression being assigned
+            node: The AST node for the assignment statement
+        """
+        if isinstance(target, ast.Name):
+            # Simple name: x = expr
+            self._add_vardef(target.id, node, value_expr, target.lineno)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            # Tuple/list unpacking: a, b = expr or [a, b] = expr
+            # Check if RHS is also a tuple/list with same number of elements
+            if isinstance(value_expr, (ast.Tuple, ast.List)) and len(
+                value_expr.elts
+            ) == len(target.elts):
+                # Match each target with corresponding value element
+                for t, v in zip(target.elts, value_expr.elts):
+                    self._process_assignment_target(t, v, node)
+            else:
+                # Can't statically resolve - use whole expr for each target
+                for t in target.elts:
+                    self._process_assignment_target(t, value_expr, node)
+        # Note: We ignore Starred, Attribute, and Subscript targets
+
+    def _add_vardef(
+        self,
+        name: str,
+        node: ast.AST,
+        value_expr: ast.expr | None,
+        line: int,
+    ) -> None:
+        """Add a VarDef to the current scope.
+
+        Args:
+            name: The variable name
+            node: The AST node for the assignment
+            value_expr: The RHS expression (can be None for imports)
+            line: The line number
+        """
+        if self._current_scope is None:
+            return
+
+        var_def = VarDef(
+            name=name,
+            node=node,
+            value_expr=value_expr,
+            line=line,
+            scope=self._current_scope,
+        )
+
+        if name not in self._current_scope.defs:
+            self._current_scope.defs[name] = []
+        self._current_scope.defs[name].append(var_def)
