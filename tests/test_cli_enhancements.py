@@ -1,0 +1,64 @@
+from io import StringIO
+from pathlib import Path
+
+from code_hygiene.cli import main
+
+
+class TestCliEnhancements:
+    def setup_method(self):
+        self.codebase_path: Path | None = None
+        self.output: str = ""
+        self.exit_code: int | None = None
+
+    # --- Given ---
+
+    def given_codebase(self, relative_path: str):
+        """Set codebase to a path under tests/resources/codebases/"""
+        base = Path(__file__).parent / "resources" / "codebases"
+        self.codebase_path = base / relative_path
+
+    # --- When ---
+
+    def when_running_cli(self):
+        """Run CLI on the codebase and capture output"""
+        output_buffer = StringIO()
+        self.exit_code = main([str(self.codebase_path)], output=output_buffer)
+        self.output = output_buffer.getvalue()
+
+    # --- Then ---
+
+    def then_output_contains(self, text: str):
+        assert text in self.output, f"Expected '{text}' in:\n{self.output}"
+
+    def then_output_does_not_contain(self, text: str):
+        assert text not in self.output, f"Unexpected '{text}' in:\n{self.output}"
+
+    def then_groups_in_order(self, groups: tuple[str, ...]):
+        """Assert groups appear in output in this order"""
+        positions = []
+        for group in groups:
+            pattern = f"=== {group}"
+            pos = self.output.find(pattern)
+            assert pos != -1, f"Expected group '{pattern}' in:\n{self.output}"
+            positions.append(pos)
+
+        for i in range(len(positions) - 1):
+            assert positions[i] < positions[i + 1], (
+                f"Expected groups in order {groups}, "
+                f"but '{groups[i]}' came after '{groups[i + 1]}'"
+            )
+
+    def then_source_line_shown(self, line_fragment: str):
+        """Assert a source code line appears in output"""
+        assert line_fragment in self.output, (
+            f"Expected source line containing '{line_fragment}' in:\n{self.output}"
+        )
+
+    # --- Tests ---
+
+    def test_corpus_loads(self):
+        """Verify test corpus loads and CLI runs without error"""
+        self.given_codebase("cli_enhancements/grouped_violations")
+        self.when_running_cli()
+        # Just verify it runs without error for now
+        assert self.exit_code in (0, 1)
