@@ -1,4 +1,5 @@
 import sys
+from collections import defaultdict
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -26,6 +27,11 @@ EXCLUDED_DIRS = {
 def _should_exclude(path: Path) -> bool:
     """Check if path should be excluded (contains excluded directory)."""
     return any(part in EXCLUDED_DIRS for part in path.parts)
+
+
+def _get_root_object(resolved_chain: str) -> str:
+    """Extract first component of resolved chain."""
+    return resolved_chain.split(".")[0] if resolved_chain else "<unknown>"
 
 
 def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
@@ -67,27 +73,54 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
         for v in result.demeter_violations:
             all_violations.append((file_path, v))
 
-    # Sort by chain length descending (longest chains first)
-    all_violations.sort(key=lambda x: x[1].chain_length, reverse=True)
-
     # Output errors first
     for error in errors:
         output.write(error)
 
-    # Output violations sorted by chain length
-    for file_path, v in all_violations:
-        output.write(
-            f"{file_path}:{v.line}:{v.column}: "
-            f"Law of Demeter violation - chain length: {v.chain_length}\n"
-        )
-        output.write(f"  Expression: {v.chain}\n")
-        # Only show Resolved line if different from immediate expression
-        if v.resolved_chain != v.chain:
-            output.write(f"  Resolved: {v.resolved_chain}\n")
+    if not all_violations:
+        if not errors:
+            output.write("No issues found.\n")
+            return 0
+        return 1
 
-    if not errors and not all_violations:
-        output.write("No issues found.\n")
-        return 0
+    # Group violations by root object
+    groups: dict[str, list[tuple[Path, Any]]] = defaultdict(list)
+    for file_path, v in all_violations:
+        root = _get_root_object(v.resolved_chain)
+        groups[root].append((file_path, v))
+
+    # Sort groups by count descending, then by max chain length descending
+    # Sort violations within each group by chain length descending
+    sorted_groups = sorted(
+        groups.items(),
+        key=lambda x: (len(x[1]), max(v[1].chain_length for v in x[1])),
+        reverse=True,
+    )
+    for root, violations in sorted_groups:
+        violations.sort(key=lambda x: x[1].chain_length, reverse=True)
+
+    # Output with new format
+    for root, violations in sorted_groups:
+        plural = "s" if len(violations) != 1 else ""
+        output.write(f"\n=== {root} ({len(violations)} violation{plural}) ===\n\n")
+        for file_path, v in violations:
+            output.write(
+                f"{file_path}:{v.line}:{v.column}: chain length {v.chain_length}\n"
+            )
+            # Show source lines with line numbers
+            for i, line in enumerate(v.source_lines):
+                lineno = v.line + i
+                output.write(f"  {lineno:>4}| {line}\n")
+            # Show resolved chain if different from immediate
+            if v.resolved_chain != v.chain:
+                output.write(f"  Resolved: {v.resolved_chain}\n")
+            output.write("\n")
+
+    # Summary
+    total = sum(len(v) for v in groups.values())
+    output.write(
+        f"=== Summary ===\n{total} violations across {len(groups)} root objects\n"
+    )
 
     return 1
 

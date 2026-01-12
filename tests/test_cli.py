@@ -25,8 +25,8 @@ class TestCli:
         self.when_running_cli()
 
         self.then_exit_code_is(1)
-        self.then_output_contains("Law of Demeter violation - chain length: 4")
-        self.then_output_contains("Expression: a.b.c.d")
+        self.then_output_contains("chain length 4")
+        self.then_output_contains("a.b.c.d()")  # source line shown
         # For single-expression violations, no Resolved line should appear
         self.then_output_does_not_contain("Resolved:")
 
@@ -68,7 +68,7 @@ class TestCli:
         self.then_output_lines_are_sorted_by_chain_length()
 
     def test_multi_statement_violation_shows_resolved_chain(self):
-        """CLI should show both Expression and Resolved for multi-statement violations"""
+        """CLI should show source code and Resolved for multi-statement violations"""
         self.given_python_file_with_content(
             "b = foo.bar\n"  # line 1: b -> foo.bar
             "c = b.baz\n"  # line 2: c -> foo.bar.baz
@@ -78,8 +78,8 @@ class TestCli:
         self.when_running_cli()
 
         self.then_exit_code_is(1)
-        self.then_output_contains("Law of Demeter violation - chain length: 4")
-        self.then_output_contains("Expression: c.method")
+        self.then_output_contains("chain length 4")
+        self.then_output_contains("c.method()")  # source line shown
         self.then_output_contains("Resolved: foo.bar.baz.method")
 
     # --- Given ---
@@ -126,11 +126,11 @@ class TestCli:
 
     def then_output_lines_are_sorted_by_chain_length(self):
         lines = [
-            line for line in self.output.strip().split("\n") if "chain length:" in line
+            line for line in self.output.strip().split("\n") if "chain length" in line
         ]
         chain_lengths = []
         for line in lines:
-            match = re.search(r"chain length: (\d+)", line)
+            match = re.search(r"chain length (\d+)", line)
             if match:
                 chain_lengths.append(int(match.group(1)))
         assert chain_lengths == sorted(chain_lengths, reverse=True), (

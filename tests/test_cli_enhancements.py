@@ -71,3 +71,31 @@ class TestCliEnhancements:
 
         self.then_output_contains("app.py")
         self.then_output_does_not_contain("somepackage.py")
+
+    def test_groups_violations_by_root_object(self):
+        """Should group by root object, sorted by count descending"""
+        self.given_codebase("cli_enhancements/grouped_violations")
+
+        self.when_running_cli()
+
+        self.then_groups_in_order(("argparse", "pathlib", "json"))
+
+    def test_shows_source_code_snippet(self):
+        """Should display the actual source code for violations with line numbers"""
+        self.given_codebase("cli_enhancements/multiline_expressions")
+
+        self.when_running_cli()
+
+        # Check for line number format "N| code"
+        # Violation starts at line 2 (obj.first), not line 1 (result = ()
+        self.then_source_line_shown("2|")
+        self.then_source_line_shown("obj.first")
+
+    def test_shows_summary(self):
+        """Should show summary at the end"""
+        self.given_codebase("cli_enhancements/grouped_violations")
+
+        self.when_running_cli()
+
+        self.then_output_contains("=== Summary ===")
+        self.then_output_contains("violations across")
