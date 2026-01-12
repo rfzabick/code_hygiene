@@ -90,7 +90,7 @@ class TestCliEnhancements:
 
         self.when_running_cli()
 
-        self.then_groups_in_order(("argparse", "pathlib", "json"))
+        self.then_groups_in_order(("Config", "Service", "Repository"))
 
     def test_shows_source_code_snippet(self):
         """Should display the actual source code for violations with line numbers"""
@@ -99,8 +99,8 @@ class TestCliEnhancements:
         self.when_running_cli()
 
         # Check for line number format "N| code"
-        # Violation starts at line 2 (obj.first), not line 1 (result = ()
-        self.then_source_line_shown("2|")
+        # Violation starts at line 7 (obj.first), after class definition
+        self.then_source_line_shown("7|")
         self.then_source_line_shown("obj.first")
 
     def test_shows_summary(self):

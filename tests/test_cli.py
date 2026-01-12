@@ -20,15 +20,19 @@ class TestCli:
 
     def test_analyzes_file_and_reports_violations(self):
         """CLI should analyze a file and report violations with new format"""
-        self.given_python_file_with_content("result = a.b.c.d()")
+        self.given_python_file_with_content(
+            "class A: pass\n"
+            "a = A()\n"
+            "result = a.b.c.d()"
+        )
 
         self.when_running_cli()
 
         self.then_exit_code_is(1)
         self.then_output_contains("chain length 4")
         self.then_output_contains("a.b.c.d()")  # source line shown
-        # For single-expression violations, no Resolved line should appear
-        self.then_output_does_not_contain("Resolved:")
+        # Resolved shows the type (A) instead of variable (a)
+        self.then_output_contains("Resolved: A.b.c.d")
 
     def test_reports_clean_for_good_code(self):
         """CLI should report clean for code without violations"""
@@ -44,8 +48,8 @@ class TestCli:
         self.given_directory_with_files(
             {
                 "good.py": "x = 1",
-                "bad.py": "result = a.b.c()",
-                "subdir/also_bad.py": "y = foo.bar.baz()",
+                "bad.py": "class A: pass\na = A()\nresult = a.b.c()",
+                "subdir/also_bad.py": "class Foo: pass\nfoo = Foo()\ny = foo.bar.baz()",
             }
         )
 
@@ -58,6 +62,12 @@ class TestCli:
     def test_sorts_output_by_chain_length_descending(self):
         """CLI should sort violations by chain length, longest first"""
         self.given_python_file_with_content(
+            "class A: pass\n"
+            "class X: pass\n"
+            "class P: pass\n"
+            "a = A()\n"
+            "x = X()\n"
+            "p = P()\n"
             "short = a.b.c()\n"  # chain length 3
             "long = x.y.z.w.v()\n"  # chain length 5
             "medium = p.q.r.s()\n"  # chain length 4
@@ -70,9 +80,11 @@ class TestCli:
     def test_multi_statement_violation_shows_resolved_chain(self):
         """CLI should show source code and Resolved for multi-statement violations"""
         self.given_python_file_with_content(
-            "b = foo.bar\n"  # line 1: b -> foo.bar
-            "c = b.baz\n"  # line 2: c -> foo.bar.baz
-            "c.method()\n"  # line 3: violation - looks like c.method but resolves to foo.bar.baz.method
+            "class Foo: pass\n"  # line 1: define Foo class
+            "foo = Foo()\n"  # line 2: foo is user-defined
+            "b = foo.bar\n"  # line 3: b -> Foo.bar
+            "c = b.baz\n"  # line 4: c -> Foo.bar.baz
+            "c.method()\n"  # line 5: violation - looks like c.method but resolves to Foo.bar.baz.method
         )
 
         self.when_running_cli()
@@ -80,7 +92,7 @@ class TestCli:
         self.then_exit_code_is(1)
         self.then_output_contains("chain length 4")
         self.then_output_contains("c.method()")  # source line shown
-        self.then_output_contains("Resolved: foo.bar.baz.method")
+        self.then_output_contains("Resolved: Foo.bar.baz.method")
 
     # --- Given ---
 

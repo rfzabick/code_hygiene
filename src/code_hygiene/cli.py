@@ -1,9 +1,31 @@
+import ast
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, TextIO
 
 from code_hygiene.analyzer import Analyzer
+
+
+def _collect_user_defined_names(files: list[Path]) -> set[str]:
+    """Collect names of classes, functions, and variables defined in the codebase."""
+    names = {"self", "cls"}  # Always include self/cls as "user-defined"
+    for file_path in files:
+        try:
+            source = file_path.read_text()
+            tree = ast.parse(source)
+            for node in ast.iter_child_nodes(tree):
+                if isinstance(node, ast.ClassDef):
+                    names.add(node.name)
+                elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    names.add(node.name)
+                elif isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            names.add(target.id)
+        except Exception:
+            pass  # Skip files that can't be parsed
+    return names
 
 MAX_LINE_LENGTH = 100
 
@@ -85,11 +107,21 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
             return 0
         return 1
 
-    # Group violations by root object
+    # Collect user-defined names from the codebase
+    user_defined = _collect_user_defined_names(files)
+
+    # Group violations by root object, filtering to user-defined roots only
     groups: dict[str, list[tuple[Path, Any]]] = defaultdict(list)
     for file_path, v in all_violations:
         root = _get_root_object(v.resolved_chain)
-        groups[root].append((file_path, v))
+        if root in user_defined:
+            groups[root].append((file_path, v))
+
+    if not groups:
+        if not errors:
+            output.write("No issues found.\n")
+            return 0
+        return 1
 
     # Sort groups by count descending, then by max chain length descending
     # Sort violations within each group by chain length descending
