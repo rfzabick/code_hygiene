@@ -121,7 +121,6 @@ def test_excludes_venv_by_default(self):
     self.when_running_cli()
 
     self.then_output_contains("app.py")
-    self.then_output_does_not_contain("venv/")
     self.then_output_does_not_contain("somepackage.py")
 
 def test_groups_violations_by_root_object(self):
@@ -130,12 +129,7 @@ def test_groups_violations_by_root_object(self):
 
     self.when_running_cli()
 
-    # argparse has most violations, should appear first
-    self.then_group_appears_before("argparse", "pathlib")
-    self.then_group_appears_before("pathlib", "json")
-    self.then_output_contains("=== argparse")
-    self.then_output_contains("=== pathlib")
-    self.then_output_contains("=== json")
+    self.then_groups_in_order(("argparse", "pathlib", "json"))
 ```
 
 ### Minimal Unit Tests
