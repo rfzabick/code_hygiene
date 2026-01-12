@@ -1,3 +1,4 @@
+import tempfile
 from io import StringIO
 from pathlib import Path
 
@@ -9,6 +10,11 @@ class TestCliEnhancements:
         self.codebase_path: Path | None = None
         self.output: str = ""
         self.exit_code: int | None = None
+        self._temp_dir = None
+
+    def teardown_method(self):
+        if self._temp_dir:
+            self._temp_dir.cleanup()
 
     # --- Given ---
 
@@ -16,6 +22,12 @@ class TestCliEnhancements:
         """Set codebase to a path under tests/resources/codebases/"""
         base = Path(__file__).parent / "resources" / "codebases"
         self.codebase_path = base / relative_path
+
+    def given_codebase_with_clean_code(self):
+        """Create a temp directory with clean Python code"""
+        self._temp_dir = tempfile.TemporaryDirectory()
+        self.codebase_path = Path(self._temp_dir.name)
+        (self.codebase_path / "clean.py").write_text("x = 1\ny = 2\n")
 
     # --- When ---
 
@@ -99,3 +111,22 @@ class TestCliEnhancements:
 
         self.then_output_contains("=== Summary ===")
         self.then_output_contains("violations across")
+
+    def test_truncates_long_lines(self):
+        """Should truncate source lines longer than 100 chars"""
+        self.given_codebase("cli_enhancements/long_lines")
+
+        self.when_running_cli()
+
+        # Should show truncated line with ...
+        self.then_output_contains("...")
+        # Should not show the full very long line
+        self.then_output_does_not_contain("final_call()")
+
+    def test_handles_no_violations(self):
+        """Should report clean when no violations found"""
+        self.given_codebase_with_clean_code()
+
+        self.when_running_cli()
+
+        self.then_output_contains("No issues found")

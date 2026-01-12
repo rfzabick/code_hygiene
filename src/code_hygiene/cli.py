@@ -5,6 +5,8 @@ from typing import Any, TextIO
 
 from code_hygiene.analyzer import Analyzer
 
+MAX_LINE_LENGTH = 100
+
 EXCLUDED_DIRS = {
     "venv",
     ".venv",
@@ -110,7 +112,12 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
             # Show source lines with line numbers
             for i, line in enumerate(v.source_lines):
                 lineno = v.line + i
-                output.write(f"  {lineno:>4}| {line}\n")
+                display_line = (
+                    line
+                    if len(line) <= MAX_LINE_LENGTH
+                    else line[:MAX_LINE_LENGTH] + "..."
+                )
+                output.write(f"  {lineno:>4}| {display_line}\n")
             # Show resolved chain if different from immediate
             if v.resolved_chain != v.chain:
                 output.write(f"  Resolved: {v.resolved_chain}\n")
