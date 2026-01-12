@@ -44,7 +44,7 @@ class TestDemeterDetector:
 
     def when_detecting_violations(self):
         tree = ast.parse(self.source_code)
-        self.violations = self.detector.detect(tree)
+        self.violations = self.detector.detect(tree, self.source_code)
 
     # --- Then ---
 
@@ -69,6 +69,99 @@ class TestDemeterDetector:
 
     def has_chain(self, expected: str):
         assert self._current_violation.chain == expected
+        return self
+
+    def has_source_lines(self, expected: list[str]):
+        assert self._current_violation.source_lines == expected, (
+            f"Expected source_lines {expected!r}, "
+            f"got {self._current_violation.source_lines!r}"
+        )
+        return self
+
+
+class TestSourceLinesCapture:
+    """Tests for capturing source code lines in violations."""
+
+    def setup_method(self):
+        self.detector = DemeterDetector()
+        self.source_code: str = ""
+        self.violations: list = []
+        self._current_violation = None
+
+    def test_captures_single_line_source(self):
+        """Single-line violations capture the line"""
+        self.given_source_code("result = a.b.c()")
+
+        self.when_detecting_violations()
+
+        self.then_violation_count_is(1)
+        self.then_violation_at_line(1).has_source_lines(["result = a.b.c()"])
+
+    def test_captures_multiline_source(self):
+        """Multiline expressions capture all lines of the call"""
+        self.given_source_code(
+            """\
+result = (
+    obj.first
+    .second
+    .third()
+)
+"""
+        )
+
+        self.when_detecting_violations()
+
+        # The call starts at line 2 (obj.first) and ends at line 4 (.third())
+        self.then_violation_count_is(1)
+        self.then_violation_at_line(2).has_source_lines(
+            [
+                "    obj.first",
+                "    .second",
+                "    .third()",
+            ]
+        )
+
+    def test_no_source_lines_when_source_not_provided(self):
+        """When source is not provided, source_lines is empty"""
+        self.given_source_code("result = a.b.c()")
+        tree = ast.parse(self.source_code)
+
+        # Call without source
+        self.violations = self.detector.detect(tree)
+
+        assert len(self.violations) == 1
+        assert self.violations[0].source_lines == []
+
+    # --- Given ---
+
+    def given_source_code(self, code: str):
+        self.source_code = code
+
+    # --- When ---
+
+    def when_detecting_violations(self):
+        tree = ast.parse(self.source_code)
+        self.violations = self.detector.detect(tree, self.source_code)
+
+    # --- Then ---
+
+    def then_violation_count_is(self, expected: int):
+        assert len(self.violations) == expected, (
+            f"Expected {expected} violations, got {len(self.violations)}"
+        )
+
+    def then_violation_at_line(self, line: int):
+        self._current_violation = next(
+            (v for v in self.violations if v.line == line), None
+        )
+        assert self._current_violation is not None, f"No violation at line {line}"
+        return self
+
+    def has_source_lines(self, expected: list[str]):
+        assert self._current_violation.source_lines == expected, (
+            f"Expected source_lines {expected!r}, "
+            f"got {self._current_violation.source_lines!r}"
+        )
         return self
 
 
@@ -192,7 +285,7 @@ x.d()
 
     def when_detecting_violations(self):
         tree = ast.parse(self.source_code)
-        self.violations = self.detector.detect(tree)
+        self.violations = self.detector.detect(tree, self.source_code)
 
     # --- Then ---
 

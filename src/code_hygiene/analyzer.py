@@ -21,7 +21,7 @@ class Analyzer:
         source = file_path.read_text()
         try:
             tree = ast.parse(source, filename=str(file_path))
-            demeter_violations = self.demeter_detector.detect(tree)
+            demeter_violations = self.demeter_detector.detect(tree, source)
             return AnalysisResult(
                 ast=tree,
                 file_path=file_path,

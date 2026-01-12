@@ -1,5 +1,5 @@
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from code_hygiene.analysis.def_tracker import Scope, ScopeBuilder, resolve_chain
 
@@ -11,6 +11,7 @@ class DemeterViolation:
     chain_length: int
     chain: str
     resolved_chain: str
+    source_lines: list[str] = field(default_factory=list)
 
 
 class _ViolationDetector(ast.NodeVisitor):
@@ -21,11 +22,16 @@ class _ViolationDetector(ast.NodeVisitor):
     """
 
     def __init__(
-        self, max_chain_length: int, root_scope: Scope, all_scopes: list[Scope]
+        self,
+        max_chain_length: int,
+        root_scope: Scope,
+        all_scopes: list[Scope],
+        source_lines: list[str],
     ):
         self.max_chain_length = max_chain_length
         self.root_scope = root_scope
         self.all_scopes = all_scopes
+        self._source_lines = source_lines
         self.violations: list[DemeterViolation] = []
         self._current_scope = root_scope
         # Map from (kind, name) to scope for quick lookup
@@ -88,6 +94,8 @@ class _ViolationDetector(ast.NodeVisitor):
         )
 
         if resolved_length > self.max_chain_length:
+            # Extract source lines for the violation (lineno is 1-indexed)
+            source_lines = self._source_lines[node.lineno - 1 : node.end_lineno]
             self.violations.append(
                 DemeterViolation(
                     line=node.lineno,
@@ -95,6 +103,7 @@ class _ViolationDetector(ast.NodeVisitor):
                     chain_length=resolved_length,
                     chain=immediate_chain,
                     resolved_chain=resolved_chain_str,
+                    source_lines=source_lines,
                 )
             )
 
@@ -123,14 +132,19 @@ class DemeterDetector:
     def __init__(self, max_chain_length: int = 2):
         self.max_chain_length = max_chain_length
 
-    def detect(self, tree: ast.Module) -> list[DemeterViolation]:
+    def detect(
+        self, tree: ast.Module, source: str | None = None
+    ) -> list[DemeterViolation]:
         # Build scope tree with definitions
         builder = ScopeBuilder()
         root_scope = builder.build(tree)
 
+        # Convert source to lines for extracting violation context
+        source_lines = source.splitlines() if source else []
+
         # Walk tree while tracking scope context
         detector = _ViolationDetector(
-            self.max_chain_length, root_scope, builder.all_scopes
+            self.max_chain_length, root_scope, builder.all_scopes, source_lines
         )
         detector.visit(tree)
 
