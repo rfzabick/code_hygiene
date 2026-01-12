@@ -48,9 +48,17 @@ EXCLUDED_DIRS = {
 }
 
 
+def _is_test_file(path: Path) -> bool:
+    """Check if path is a test file based on filename patterns."""
+    name = path.name
+    return name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
+
+
 def _should_exclude(path: Path) -> bool:
-    """Check if path should be excluded (contains excluded directory)."""
-    return any(part in EXCLUDED_DIRS for part in path.parts)
+    """Check if path should be excluded (contains excluded directory or is test file)."""
+    if any(part in EXCLUDED_DIRS for part in path.parts):
+        return True
+    return _is_test_file(path)
 
 
 def _get_root_object(resolved_chain: str) -> str:
