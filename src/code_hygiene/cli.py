@@ -125,9 +125,12 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
 
     # Summary
     total = sum(len(v) for v in groups.values())
-    output.write(
-        f"=== Summary ===\n{total} violations across {len(groups)} root objects\n"
-    )
+    output.write(f"=== Summary ===\n")
+    output.write(f"{total} violations across {len(groups)} root objects\n\n")
+
+    # List all roots with counts
+    for root, violations in sorted_groups:
+        output.write(f"  {root}: {len(violations)}\n")
 
     return 1
 
