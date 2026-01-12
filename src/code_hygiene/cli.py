@@ -4,6 +4,29 @@ from typing import Any, TextIO
 
 from code_hygiene.analyzer import Analyzer
 
+EXCLUDED_DIRS = {
+    "venv",
+    ".venv",
+    "env",
+    ".env",
+    "node_modules",
+    "site-packages",
+    "dist-packages",
+    ".git",
+    ".hg",
+    ".svn",
+    "__pycache__",
+    ".pytest_cache",
+    "build",
+    "dist",
+    ".eggs",
+}
+
+
+def _should_exclude(path: Path) -> bool:
+    """Check if path should be excluded (contains excluded directory)."""
+    return any(part in EXCLUDED_DIRS for part in path.parts)
+
 
 def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
     if args is None:
@@ -24,7 +47,7 @@ def main(args: list[str] | None = None, output: TextIO | None = None) -> int:
     if target.is_file():
         files = [target]
     else:
-        files = list(target.rglob("*.py"))
+        files = [f for f in target.rglob("*.py") if not _should_exclude(f)]
 
     if not files:
         output.write("No Python files found.\n")

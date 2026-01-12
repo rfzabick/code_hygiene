@@ -1,1 +1,1 @@
-config = settings.database.connection.url  # violation in user code
+config = settings.get_database().connection().url  # violation in user code

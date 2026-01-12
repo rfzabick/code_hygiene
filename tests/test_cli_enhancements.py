@@ -62,3 +62,12 @@ class TestCliEnhancements:
         self.when_running_cli()
         # Just verify it runs without error for now
         assert self.exit_code in (0, 1)
+
+    def test_excludes_venv_by_default(self):
+        """Should exclude venv/ directories automatically"""
+        self.given_codebase("cli_enhancements/with_venv")
+
+        self.when_running_cli()
+
+        self.then_output_contains("app.py")
+        self.then_output_does_not_contain("somepackage.py")
